@@ -34,14 +34,30 @@ export async function proxy(request: NextRequest) {
             parseSetCookie(cookieStr),
           );
 
-          // Forward fresh tokens to this request's server components.
-          for (const { name, value } of parsedCookies) {
-            if (value) request.cookies.set(name, value);
-          }
+          let response: NextResponse;
 
-          const response = isPublicRoute
-            ? NextResponse.redirect(new URL('/profile', request.url))
-            : NextResponse.next({ request: { headers: request.headers } });
+          if (isPublicRoute) {
+            response = NextResponse.redirect(new URL('/', request.url));
+          } else {
+            // Pass the fresh tokens on to this request's server components
+            // through a new Cookie header (the incoming request is not changed).
+            const freshCookies = new Map(
+              request.cookies.getAll().map(({ name, value }) => [name, value]),
+            );
+            for (const { name, value } of parsedCookies) {
+              if (value) freshCookies.set(name, value);
+            }
+            const requestHeaders = new Headers(request.headers);
+            requestHeaders.set(
+              'cookie',
+              [...freshCookies]
+                .map(([name, value]) => `${name}=${value}`)
+                .join('; '),
+            );
+            response = NextResponse.next({
+              request: { headers: requestHeaders },
+            });
+          }
 
           // Save the fresh tokens in the browser.
           for (const parsed of parsedCookies) {
@@ -63,7 +79,7 @@ export async function proxy(request: NextRequest) {
   }
 
   if (isPublicRoute) {
-    return NextResponse.redirect(new URL('/profile', request.url));
+    return NextResponse.redirect(new URL('/', request.url));
   }
   return NextResponse.next();
 }
